@@ -2,7 +2,7 @@
 
 An end-to-end sales prediction project built on a daily store panel (365 stores, Jan 2018 – Jul 2019). The notebook validates the data, compares models on a **chronological holdout**, refits the best one on all labelled rows, and saves the artifacts served by a Flask API.
 
-**Live demo:** `<add your Render URL here after deploying>`  ·  **Model:** Extra Trees  ·  **Stack:** Python, pandas, scikit-learn, Flask, gunicorn
+**Live demo:** https://sales-forecasting-api-izcc.onrender.com  ·  **Model:** Extra Trees  ·  **Stack:** Python, pandas, scikit-learn, Flask, gunicorn
 
 ## Results
 
@@ -21,10 +21,12 @@ The selected model beats the naive baseline by about 10 points of MAE-based erro
 ```
 ├── Sales_Forecasting.ipynb   # data checks, EDA, holdout comparison, final fit, artifact export
 ├── sales_forecasting.py      # shared feature engineering (used by notebook AND API)
-├── sales_prediction.py       # Flask API (/predict, /health)
+├── sales_prediction.py       # Flask app: demo page + JSON API
+├── templates/index.html      # interactive demo page (form + 61-day forecast chart)
 ├── sales_model.pkl           # fitted preprocessing + Extra Trees pipeline
 ├── features.pkl              # input schema + holdout metrics metadata
-├── data/                     # TRAIN.xlsx, TEST_FINAL.xlsx
+├── data/                     # TRAIN.xlsx, TEST_FINAL.xlsx, test_calendar.csv
+├── scripts/make_test_calendar.py  # builds data/test_calendar.csv from TEST_FINAL.xlsx
 ├── tests/test_api.py         # API tests (pytest)
 ├── requirements.txt          # runtime dependencies (used for deployment)
 ├── requirements-dev.txt      # + notebook and test dependencies
@@ -64,6 +66,16 @@ python -m pip install -r requirements-dev.txt
 
 Open `Sales_Forecasting.ipynb` and run all cells (about 6–7 minutes on a single CPU core). This regenerates `sales_model.pkl` and `features.pkl`.
 
+## Interactive demo
+
+Open the live URL (or run the app locally) to get a web page where you can:
+
+- pick one of the 365 stores (type, location and region fill in automatically),
+- choose a date, holiday flag and discount flag, and get a predicted sales figure,
+- see the model's 61-day forecast for the selected store (1 Jun – 31 Jul 2019) as a chart, with discount days shaded and holidays marked.
+
+The page is a single HTML file (`templates/index.html`) that calls the JSON API below, so it needs no extra build step.
+
 ## Prediction API
 
 ```bash
@@ -73,8 +85,11 @@ gunicorn sales_prediction:app       # production-style (Linux/macOS)
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /` | model name and holdout metrics |
+| `GET /` | interactive demo page |
 | `GET /health` | health check |
+| `GET /api/info` | model name, holdout metrics, endpoint list |
+| `GET /api/stores` | stores with their attributes and the supported date window |
+| `GET /api/forecast?store_id=171` | 61-day forecast for one store |
 | `POST /predict` | predict sales for one store-day |
 
 Example request:

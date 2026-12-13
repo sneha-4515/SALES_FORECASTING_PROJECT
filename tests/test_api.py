@@ -97,3 +97,47 @@ def test_unknown_route_returns_json(client):
     response = client.get("/nope")
     assert response.status_code == 404
     assert response.is_json
+
+
+def test_home_page_is_html(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.content_type
+    assert b"Store Sales Forecaster" in response.data
+
+
+def test_api_info(client):
+    body = client.get("/api/info").get_json()
+    assert body["model"] == "Extra Trees"
+    assert "R2" in body["holdout_metrics"]
+
+
+def test_api_stores(client):
+    body = client.get("/api/stores").get_json()
+    assert len(body["stores"]) == 365
+    assert {"Store_id", "Store_Type", "Location_Type", "Region_Code"} <= set(body["stores"][0])
+    assert body["date_min"] == "2018-01-01" and body["date_max"] == "2019-07-31"
+
+
+def test_forecast_for_a_store(client):
+    body = client.get("/api/forecast?store_id=171").get_json()
+    assert len(body["days"]) == 61
+    assert body["days"][0]["Date"] == "2019-06-01"
+    assert all(day["Predicted_Sales"] > 0 for day in body["days"])
+    assert body["summary"]["total"] > 0
+
+
+def test_forecast_matches_predict_endpoint(client):
+    day = client.get("/api/forecast?store_id=171").get_json()["days"][0]
+    store = client.get("/api/stores").get_json()["stores"]
+    attrs = next(s for s in store if s["Store_id"] == 171)
+    single = client.post("/predict", json={**attrs, "Date": day["Date"], "Holiday": day["Holiday"],
+                                           "Discount": day["Discount"]}).get_json()
+    assert single["Predicted_Sales"] == day["Predicted_Sales"]
+
+
+@pytest.mark.parametrize("query", ["", "?store_id=abc", "?store_id=99999"])
+def test_forecast_rejects_bad_store(client, query):
+    response = client.get("/api/forecast" + query)
+    assert response.status_code == 400
+    assert "error" in response.get_json()

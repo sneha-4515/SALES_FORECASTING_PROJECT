@@ -7,7 +7,7 @@ import os
 
 import joblib
 import pandas as pd
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
 from sales_forecasting import CATEGORICAL_FEATURE_COLUMNS, make_model_features
@@ -27,6 +27,14 @@ KNOWN_VALUES = {
     column: {str(value) for value in categories}
     for column, categories in zip(CATEGORICAL_FEATURE_COLUMNS, _encoder.categories_)
 }
+
+# Known calendar (holiday and discount flags) for the 61-day test horizon, one row per store-day.
+calendar = pd.read_csv(os.path.join(BASE_DIR, "data", "test_calendar.csv"), parse_dates=["Date"])
+STORES = (
+    calendar.drop_duplicates("Store_id")
+    .sort_values("Store_id")[["Store_id", "Store_Type", "Location_Type", "Region_Code"]]
+    .to_dict("records")
+)
 
 app = Flask(__name__)
 
@@ -67,12 +75,70 @@ def validate_and_build_record(payload):
 
 
 @app.route("/")
-def index():
+def home():
+    return render_template("index.html")
+
+
+@app.route("/api/info")
+def api_info():
     return jsonify({
         "message": "Sales forecasting API",
         "model": metadata["selected_model"],
         "holdout_metrics": {k: round(float(v), 4) for k, v in metadata["validation_metrics"].items()},
-        "endpoints": {"GET /health": "service status", "POST /predict": "predict sales for one store-day"},
+        "endpoints": {
+            "GET /": "interactive demo page",
+            "GET /health": "service status",
+            "GET /api/stores": "stores with their attributes and the supported date window",
+            "GET /api/forecast?store_id=171": "61-day forecast for one store",
+            "POST /predict": "predict sales for one store-day",
+        },
+    })
+
+
+@app.route("/api/stores")
+def api_stores():
+    return jsonify({
+        "stores": STORES,
+        "date_min": str(SUPPORTED_START.date()),
+        "date_max": str(SUPPORTED_END.date()),
+        "forecast_start": str(calendar["Date"].min().date()),
+        "forecast_end": str(calendar["Date"].max().date()),
+        "model": metadata["selected_model"],
+        "holdout_metrics": {k: round(float(v), 4) for k, v in metadata["validation_metrics"].items()},
+    })
+
+
+@app.route("/api/forecast")
+def api_forecast():
+    try:
+        store_id = _normalise_store_id(request.args.get("store_id"))
+    except InputError as error:
+        return jsonify({"error": str(error)}), 400
+    rows = calendar[calendar["Store_id"] == store_id]
+    if rows.empty:
+        return jsonify({"error": f"Unknown Store_id: {store_id}"}), 400
+
+    predictions = model.predict(make_model_features(rows))
+    days = [
+        {
+            "Date": date.strftime("%Y-%m-%d"),
+            "Holiday": int(holiday),
+            "Discount": discount,
+            "Predicted_Sales": round(float(value), 2),
+        }
+        for date, holiday, discount, value in zip(rows["Date"], rows["Holiday"], rows["Discount"], predictions)
+    ]
+    values = [day["Predicted_Sales"] for day in days]
+    best = max(days, key=lambda day: day["Predicted_Sales"])
+    return jsonify({
+        "store": rows.iloc[0][["Store_id", "Store_Type", "Location_Type", "Region_Code"]].to_dict(),
+        "days": days,
+        "summary": {
+            "total": round(sum(values), 2),
+            "daily_average": round(sum(values) / len(values), 2),
+            "best_day": best["Date"],
+            "best_day_sales": best["Predicted_Sales"],
+        },
     })
 
 

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Sales Forecaster</title>
+<style>
+  :root {
+    --bg: #f5f6fa; --card: #ffffff; --text: #1d2433; --muted: #5d6b82; --line: #e2e6ef;
+    --accent: #3b5bdb; --accent-soft: #e7ecff; --accent-text: #ffffff;
+    --good: #1c7c54; --warn-bg: #fff4d6; --warn-text: #7a5300; --err-bg: #ffe5e5; --err-text: #9b1c1c;
+    --band: rgba(59, 91, 219, 0.10); --holiday: #d9480f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11151f; --card: #1a2030; --text: #e8ecf6; --muted: #9aa6bd; --line: #2b3347;
+      --accent: #7c96ff; --accent-soft: #232c4a; --accent-text: #0e1322;
+      --good: #5fd3a0; --warn-bg: #3a3012; --warn-text: #f3d27a; --err-bg: #3d1a1a; --err-text: #ffb4b4;
+      --band: rgba(124, 150, 255, 0.14); --holiday: #ff9a5c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.5; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 1.7rem; }
+  header p { margin: 0; color: var(--muted); }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 22px; }
+  .badge { background: var(--accent-soft); color: var(--text); border-radius: 999px; padding: 4px 12px; font-size: .85rem; }
+  .grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
+  select, input[type=date] { width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line);
+         background: var(--bg); color: var(--text); font-size: 1rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; font-size: .85rem; color: var(--muted); }
+  .chip b { color: var(--text); font-weight: 600; }
+  button { cursor: pointer; border: 0; border-radius: 10px; padding: 11px 16px; font-size: 1rem; font-weight: 600; }
+  .primary { background: var(--accent); color: var(--accent-text); width: 100%; margin-top: 16px; }
+  .primary:disabled { opacity: .6; cursor: wait; }
+  .link { background: none; color: var(--accent); padding: 8px 0 0; font-size: .9rem; font-weight: 500; }
+  .result { margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--accent-soft); display: none; }
+  .result .big { font-size: 1.9rem; font-weight: 700; }
+  .result .small { color: var(--muted); font-size: .85rem; }
+  .note { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: .88rem; display: none; }
+  .note.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .note.err { background: var(--err-bg); color: var(--err-text); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+  @media (max-width: 520px) { .stats { grid-template-columns: 1fr; } }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .k { color: var(--muted); font-size: .8rem; }
+  .stat .v { font-size: 1.2rem; font-weight: 700; }
+  .chartbox { position: relative; }
+  canvas { width: 100%; height: 320px; display: block; }
+  .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line);
+         border-radius: 8px; padding: 6px 9px; font-size: .82rem; box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: .82rem; margin-top: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .sw { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: middle; background: var(--band); border: 1px solid var(--line); }
+  footer { margin-top: 22px; color: var(--muted); font-size: .85rem; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Store Sales Forecaster</h1>
+    <p>Pick a store and a date to get a predicted daily sales figure, or see its 61-day forecast.</p>
+  </header>
+  <div class="badges" id="badges"></div>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="predict-title">
+      <h2 id="predict-title">Predict one day</h2>
+
+      <label for="store">Store</label>
+      <select id="store"></select>
+      <div class="chips" id="chips"></div>
+
+      <label for="date">Date</label>
+      <input type="date" id="date">
+
+      <div class="row">
+        <div>
+          <label for="holiday">Holiday</label>
+          <select id="holiday"><option value="0">No</option><option value="1">Yes</option></select>
+        </div>
+        <div>
+          <label for="discount">Discount</label>
+          <select id="discount"><option value="No">No</option><option value="Yes">Yes</option></select>
+        </div>
+      </div>
+
+      <button class="primary" id="go">Predict sales</button>
+      <button class="link" id="example" type="button">Try an example</button>
+
+      <div class="result" id="result" aria-live="polite">
+        <div class="small">Predicted sales</div>
+        <div class="big" id="value"></div>
+        <div class="small" id="context"></div>
+      </div>
+      <div class="note warn" id="warn" role="status"></div>
+      <div class="note err" id="err" role="alert"></div>
+    </section>
+
+    <section class="card" aria-labelledby="forecast-title">
+      <h2 id="forecast-title">61-day forecast for <span id="fstore"></span></h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Total sales</div><div class="v" id="s-total">-</div></div>
+        <div class="stat"><div class="k">Daily average</div><div class="v" id="s-avg">-</div></div>
+        <div class="stat"><div class="k">Best day</div><div class="v" id="s-best">-</div></div>
+      </div>
+      <div class="chartbox">
+        <canvas id="chart" role="img" aria-label="Line chart of forecast daily sales"></canvas>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend">
+        <span><span class="sw"></span>Discount day</span>
+        <span><span class="dot" style="background:var(--holiday)"></span>Holiday</span>
+        <span>Hover or tap the line for daily values</span>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    Built with scikit-learn and Flask. The model was checked on a 61-day holdout, so expect typical errors of about
+    <span id="wape">20%</span>. Predictions are meant for dates between <span id="range"></span>.
+    API details: <a href="/api/info">/api/info</a> &middot;
+    <a href="https://github.com/sneha-4515/SALES_FORECASTING_PROJECT">GitHub repository</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 0 }); };
+  var stores = [], days = [], hoverIndex = -1;
+
+  function show(el, text) { el.textContent = text; el.style.display = "block"; }
+  function hide(el) { el.style.display = "none"; }
+  function storeById(id) { return stores.find(function (s) { return String(s.Store_id) === String(id); }); }
+
+  function renderChips() {
+    var s = storeById($("store").value), box = $("chips");
+    box.textContent = "";
+    if (!s) return;
+    [["Type", s.Store_Type], ["Location", s.Location_Type], ["Region", s.Region_Code]].forEach(function (p) {
+      var chip = document.createElement("span"), b = document.createElement("b");
+      chip.className = "chip"; chip.appendChild(document.createTextNode(p[0] + " "));
+      b.textContent = p[1]; chip.appendChild(b); box.appendChild(chip);
+    });
+  }
+
+  function loadForecast() {
+    var id = $("store").value;
+    $("fstore").textContent = "store " + id;
+    fetch("/api/forecast?store_id=" + encodeURIComponent(id))
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); return j; }); })
+      .then(function (data) {
+        days = data.days;
+        $("s-total").textContent = fmt(data.summary.total);
+        $("s-avg").textContent = fmt(data.summary.daily_average);
+        $("s-best").textContent = data.summary.best_day.slice(5) + " (" + fmt(data.summary.best_day_sales) + ")";
+        drawChart();
+      })
+      .catch(function (e) { show($("err"), "Could not load the forecast: " + e.message); });
+  }
+
+  function color(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function drawChart() {
+    var canvas = $("chart"), dpr = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!days.length) return;
+
+    var pad = { l: 54, r: 12, t: 12, b: 28 };
+    var vals = days.map(function (d) { return d.Predicted_Sales; });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var span = hi - lo || 1; lo = Math.max(0, lo - span * 0.1); hi = hi + span * 0.1;
+    var x = function (i) { return pad.l + (w - pad.l - pad.r) * (i / (days.length - 1)); };
+    var y = function (v) { return pad.t + (h - pad.t - pad.b) * (1 - (v - lo) / (hi - lo)); };
+    var step = (w - pad.l - pad.r) / (days.length - 1);
+
+    // discount bands
+    ctx.fillStyle = color("--band");
+    days.forEach(function (d, i) { if (d.Discount === "Yes") ctx.fillRect(x(i) - step / 2, pad.t, step, h - pad.t - pad.b); });
+
+    // grid and y labels
+    ctx.strokeStyle = color("--line"); ctx.fillStyle = color("--muted"); ctx.font = "11px system-ui, sans-serif";
+    ctx.lineWidth = 1; ctx.textAlign = "right";
+    for (var g = 0; g <= 4; g++) {
+      var gv = lo + (hi - lo) * g / 4, gy = y(gv);
+      ctx.beginPath(); ctx.moveTo(pad.l, gy); ctx.lineTo(w - pad.r, gy); ctx.stroke();
+      ctx.fillText(fmt(gv), pad.l - 6, gy + 4);
+    }
+    // x labels
+    ctx.textAlign = "center";
+    [0, 15, 30, 45, days.length - 1].forEach(function (i) { ctx.fillText(days[i].Date.slice(5), x(i), h - 8); });
+
+    // line
+    ctx.strokeStyle = color("--accent"); ctx.lineWidth = 2; ctx.beginPath();
+    days.forEach(function (d, i) { if (i === 0) ctx.moveTo(x(i), y(d.Predicted_Sales)); else ctx.lineTo(x(i), y(d.Predicted_Sales)); });
+    ctx.stroke();
+
+    // holiday markers and hover point
+    days.forEach(function (d, i) {
+      if (d.Holiday === 1) { ctx.fillStyle = color("--holiday"); ctx.beginPath(); ctx.arc(x(i), y(d.Predicted_Sales), 4, 0, 7); ctx.fill(); }
+    });
+    if (hoverIndex >= 0) {
+      ctx.fillStyle = color("--accent"); ctx.beginPath(); ctx.arc(x(hoverIndex), y(days[hoverIndex].Predicted_Sales), 5, 0, 7); ctx.fill();
+    }
+    canvas._geom = { x: x, pad: pad, w: w };
+  }
+
+  function onMove(ev) {
+    var canvas = $("chart"), g = canvas._geom; if (!g || !days.length) return;
+    var rect = canvas.getBoundingClientRect(), p = (ev.touches ? ev.touches[0] : ev);
+    var px = p.clientX - rect.left;
+    var i = Math.round((px - g.pad.l) / (g.w - g.pad.l - g.pad.r) * (days.length - 1));
+    i = Math.max(0, Math.min(days.length - 1, i));
+    hoverIndex = i; drawChart();
+    var d = days[i], tip = $("tip");
+    tip.textContent = d.Date + ": " + fmt(d.Predicted_Sales) + (d.Holiday ? " (holiday)" : "") + (d.Discount === "Yes" ? " (discount)" : "");
+    tip.style.display = "block";
+    tip.style.left = Math.min(g.x(i) + 10, g.w - tip.offsetWidth - 4) + "px"; tip.style.top = "8px";
+  }
+  function onLeave() { hoverIndex = -1; hide($("tip")); drawChart(); }
+
+  function predict() {
+    hide($("err")); hide($("warn")); hide($("result"));
+    var s = storeById($("store").value), btn = $("go");
+    var body = { Store_id: Number(s.Store_id), Store_Type: s.Store_Type, Location_Type: s.Location_Type,
+                 Region_Code: s.Region_Code, Date: $("date").value, Holiday: Number($("holiday").value), Discount: $("discount").value };
+    if (!body.Date) { show($("err"), "Please choose a date."); return; }
+    btn.disabled = true; btn.textContent = "Predicting...";
+    fetch("/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
+      .then(function (j) {
+        $("value").textContent = fmt(j.Predicted_Sales);
+        $("context").textContent = "Store " + body.Store_id + " on " + body.Date + (body.Holiday ? ", holiday" : "") + (body.Discount === "Yes" ? ", discount" : "");
+        $("result").style.display = "block";
+        if (j.warning) show($("warn"), j.warning);
+      })
+      .catch(function (e) { show($("err"), e.message); })
+      .then(function () { btn.disabled = false; btn.textContent = "Predict sales"; });
+  }
+
+  function example() {
+    $("store").value = storeById(171) ? "171" : String(stores[0].Store_id);
+    $("date").value = "2019-06-01"; $("holiday").value = "0"; $("discount").value = "No";
+    renderChips(); loadForecast(); predict();
+  }
+
+  fetch("/api/stores").then(function (r) { return r.json(); }).then(function (info) {
+    stores = info.stores;
+    var sel = $("store");
+    stores.forEach(function (s) { var o = document.createElement("option"); o.value = s.Store_id; o.textContent = "Store " + s.Store_id; sel.appendChild(o); });
+    $("date").min = info.date_min; $("date").max = info.date_max; $("date").value = info.forecast_start;
+    $("range").textContent = info.date_min + " and " + info.date_max;
+    $("wape").textContent = Math.round(info.holdout_metrics.WAPE * 100) + "%";
+    var m = info.holdout_metrics;
+    [info.model, "Holdout R\u00B2 " + m.R2.toFixed(2), "Avg error (WAPE) " + (m.WAPE * 100).toFixed(1) + "%", "365 stores"].forEach(function (t) {
+      var b = document.createElement("span"); b.className = "badge"; b.textContent = t; $("badges").appendChild(b);
+    });
+    sel.value = storeById(171) ? "171" : String(stores[0].Store_id);
+    renderChips(); loadForecast();
+  }).catch(function (e) { show($("err"), "Could not load stores: " + e.message); });
+
+  $("store").addEventListener("change", function () { renderChips(); loadForecast(); hide($("result")); });
+  $("go").addEventListener("click", predict);
+  $("example").addEventListener("click", example);
+  var c = $("chart");
+  c.addEventListener("mousemove", onMove); c.addEventListener("mouseleave", onLeave);
+  c.addEventListener("touchmove", onMove, { passive: true }); c.addEventListener("touchend", onLeave);
+  window.addEventListener("resize", drawChart);
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawChart);
+})();
+</script>
+</body>
+</html>

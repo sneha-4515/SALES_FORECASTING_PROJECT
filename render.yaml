@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: sales-forecasting-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn sales_prediction:app --workers 1 --threads 2 --timeout 60
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7

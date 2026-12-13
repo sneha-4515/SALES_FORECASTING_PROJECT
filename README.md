@@ -1,194 +1,122 @@
-📈 Sales Forecasting – End-to-End Data Science Project
-📌 Project Overview
+# Store-level Sales Forecasting
 
-Accurate sales forecasting is critical for effective inventory management, revenue planning, and operational decision-making.
-This project presents an end-to-end sales forecasting solution, starting from raw historical sales data to a production-ready deployed forecasting application.
+An end-to-end sales prediction project built on a daily store panel (365 stores, Jan 2018 – Jul 2019). The notebook validates the data, compares models on a **chronological holdout**, refits the best one on all labelled rows, and saves the artifacts served by a Flask API.
 
-The project follows a complete data science lifecycle:
-EDA → Hypothesis Testing → Time Series Modeling → Evaluation → Deployment
+**Live demo:** `<add your Render URL here after deploying>`  ·  **Model:** Extra Trees  ·  **Stack:** Python, pandas, scikit-learn, Flask, gunicorn
 
-🎯 Business Problem
+## Results
 
-Organizations often struggle with inaccurate sales forecasts due to:
+Final 61 labelled days (1 Apr – 31 May 2019) held out, mirroring the 61-day test horizon. Metrics use the original, un-clipped sales values.
 
-Seasonality and trend shifts
+| Model | MAE | RMSE | R² | WAPE |
+|---|---:|---:|---:|---:|
+| Store + weekday median (baseline) | 10,833.13 | 15,940.46 | 0.4353 | 23.85% |
+| HistGradientBoosting | 10,547.30 | 15,345.51 | 0.4767 | 23.22% |
+| **Extra Trees (selected)** | **9,674.33** | **14,452.33** | **0.5358** | **21.29%** |
 
-Demand volatility
+The selected model beats the naive baseline by about 10 points of MAE-based error (WAPE 21.3% vs 23.9%) and lifts R² from 0.44 to 0.54. This is a single backtest, not a guarantee of future performance.
 
-Lack of statistical validation
+## Project structure
 
-Non-production-ready models
+```
+├── Sales_Forecasting.ipynb   # data checks, EDA, holdout comparison, final fit, artifact export
+├── sales_forecasting.py      # shared feature engineering (used by notebook AND API)
+├── sales_prediction.py       # Flask API (/predict, /health)
+├── sales_model.pkl           # fitted preprocessing + Extra Trees pipeline
+├── features.pkl              # input schema + holdout metrics metadata
+├── data/                     # TRAIN.xlsx, TEST_FINAL.xlsx
+├── tests/test_api.py         # API tests (pytest)
+├── requirements.txt          # runtime dependencies (used for deployment)
+├── requirements-dev.txt      # + notebook and test dependencies
+├── Procfile, render.yaml     # deployment config
+└── .python-version           # Python 3.12
+```
 
-Objective:
-To build a reliable and interpretable forecasting system that predicts future sales and supports data-driven business decisions.
+## Data
 
-🧠 Key Objectives
+- `data/TRAIN.xlsx` — 188,340 labelled store-day rows, 1 Jan 2018 – 31 May 2019.
+- `data/TEST_FINAL.xlsx` — 22,265 unlabelled rows, 1 Jun – 31 Jul 2019.
 
-Understand sales behavior using EDA
+Each date has one row per store. `Sales` is the target. `#Order` exists only in training data, so it is **excluded** to avoid training-serving skew, and the row `ID` is excluded as an identifier. No clipping or imputation is applied to the target.
 
-Validate assumptions using hypothesis testing
+## Approach
 
-Build and compare time-series forecasting models
+- **Features:** store ID and store attributes (type, location type, region) as categories, discount and holiday flags, and calendar features (day of week, month, day of month, cyclical day-of-year and month encodings, days since 2018-01-01). The same function builds features in the notebook and the API.
+- **Validation:** chronological split, never a random one; the holdout is not used for fitting.
+- **Models compared:** store-and-weekday median baseline, HistGradientBoosting (ordinal-encoded categories), Extra Trees (one-hot categories). Selection is by holdout MAE; the winner is then refit on all labelled rows.
 
-Select the best-performing model
+## Setup and run
 
-Deploy the solution for real-world usage
+Python 3.11+ (3.12 recommended). From the repository root:
 
-🗂️ Dataset Description
+```bash
+# macOS / Linux
+python -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+```
 
-Historical time-based sales data (daily / monthly)
+```powershell
+# Windows PowerShell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+```
 
-Key column:
+Open `Sales_Forecasting.ipynb` and run all cells (about 6–7 minutes on a single CPU core). This regenerates `sales_model.pkl` and `features.pkl`.
 
-date – sales timestamp
+## Prediction API
 
-sales – total sales value
+```bash
+python sales_prediction.py          # local, http://127.0.0.1:5000
+gunicorn sales_prediction:app       # production-style (Linux/macOS)
+```
 
-Data was aggregated to a consistent time frequency to maintain time-series integrity.
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | model name and holdout metrics |
+| `GET /health` | health check |
+| `POST /predict` | predict sales for one store-day |
 
-🔍 Exploratory Data Analysis (EDA)
+Example request:
 
-EDA was performed to uncover hidden patterns and insights:
+```bash
+curl -X POST http://127.0.0.1:5000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"Store_id": 171, "Store_Type": "S4", "Location_Type": "L2", "Region_Code": "R3", "Date": "2019-06-01", "Holiday": 0, "Discount": "No"}'
+```
 
-Key Insights:
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:5000/predict -Method Post -ContentType "application/json" `
+  -Body '{"Store_id":171,"Store_Type":"S4","Location_Type":"L2","Region_Code":"R3","Date":"2019-06-01","Holiday":0,"Discount":"No"}'
+```
 
-📈 Trend: Long-term upward growth observed
+Response:
 
-🔁 Seasonality: Strong recurring monthly patterns
+```json
+{"Predicted_Sales": 67020.4}
+```
 
-📊 Distribution: Right-skewed sales distribution
+Input rules, enforced with HTTP 400 and a JSON `error` message: all seven fields are required; `Store_id`, `Store_Type`, `Location_Type`, `Region_Code` and `Discount` must be values seen in training; `Holiday` must be 0 or 1; `Date` must be a valid date (ISO string such as `2019-06-01`). Dates outside 2018-01-01 to 2019-07-31 still return a prediction with a `warning` field, because the model cannot extrapolate beyond the period it was trained and tested on.
 
-⚠️ Outliers: Sales spikes during Regular Days/Holidays
+## Tests
 
-These insights indicated that seasonal time-series models are more suitable than traditional regression.
+```bash
+python -m pytest -q
+```
 
-📐 Hypothesis Testing
+## Deploy on Render
 
-Statistical tests were used to validate EDA findings:
+1. Push this repository to GitHub.
+2. In Render choose **New → Blueprint** and select the repository (it reads `render.yaml`), or create a **Web Service** manually with build command `pip install -r requirements.txt`, start command `gunicorn sales_prediction:app --workers 1 --threads 2 --timeout 60`, and health check path `/health`.
+3. After the first deploy, test `GET <url>/health` and `POST <url>/predict`, then paste the URL into the **Live demo** line above. On the free plan the first request after idle can take about a minute.
 
-Tests Performed:
+## Limitations
 
-T-test, ANOVA, Kruskal-Wallis test, Pearson or Spearman depending on the nature of dataset.
-Confirmed sales data is non-stationary
+- Single future-period backtest; model ranking can change across periods.
+- R² of about 0.54 reflects noisy store-level sales; the model uses store identity, calendar, holiday and discount information only, since actual order counts are not available at prediction time.
+- No prediction intervals are produced.
+- Predictions are meaningful only for dates close to the training and test period.
 
-Seasonality Significance Test
+## Reproducibility and compatibility
 
-Sales vary significantly across months
-
-Outcome:
-
-Hypothesis testing ensured data-driven model selection instead of assumptions based only on visuals.
-
-🏗️ Modeling Approach
-
-Multiple models were implemented and compared:
-
-Linear Regression
-ARIMA	Captures trend
-SARIMA	Captures trend + seasonality
-Prophet	Handles trend shifts, seasonality & holidays
-Random Forest
-Gradient Boosting
-🔥 Final Model Selected: Random Forest
-
-Why Random Forest?
-
-Best performance on evaluation metrics
-
-Robust to missing values & outliers
-
-Provides interpretable components and confidence intervals
-
-Business-friendly outputs
-
-📊 Model Evaluation
-
-Models were evaluated using time-based validation:
-
-Metrics Used:
-
-RMSE
-
-MAE
-
-R2 score
-
-📌 random Forest achieved the lowest forecasting error and the most stable predictions.
-
-📈 Forecasting Results
-
-Accurate future sales predictions
-
-Confidence intervals to represent uncertainty
-
-Clear identification of peak-demand periods
-
-💡 Business Recommendations
-
-Based on forecasting insights:
-
-Increase inventory during high-demand seasons
-
-Use confidence intervals for buffer planning
-
-Retrain models periodically to handle trend changes
-
-Combine forecasts with business context for better decisions
-
-🚀 Deployment
-
-The forecasting model was deployed as a production-ready application.
-
-Deployment Highlights:
-
-Model serialized using joblib
-
-API built using Flask
-
-Users can generate forecasts dynamically
-
-Ready for cloud deployment and scaling
-
-🛠️ Tech Stack
-
-Programming: Python
-
-Libraries: pandas, numpy, matplotlib, statsmodels, Prophet
-
-Modeling: Linear Regression,ARIMA, SARIMA, Prophet,Random Forest, Gradient Boosting 
-
-Deployment: Flask
-
-Visualization: Matplotlib
-
-📁 Project Structure
-├── data/
-│   ├── train.csv
-│   └── test.csv
-├── model/
-│   └── sales_model.pkl & Features.pkl
-├── app.py
-└── README.md 
-
-🧪 How to Run the Project
-Sales_prediction.py
-
-📌 Future Enhancements
-
-Add external regressors (promotions etc)
-
-Automate retraining with scheduled jobs
-
-Implement monitoring for forecast drift
-
-👤 Author
-
-Sneha
-Aspiring Data Scientist | Time Series Forecasting | Business Analytics
-
-⭐ Final Note
-
-This project demonstrates how data science can directly impact business decisions when combined with statistical rigor, proper modeling, and deployment-ready thinking.
-
-Just tell m
-
+`scikit-learn` is pinned to **1.8.0** because the saved model was created with that version; other versions may emit warnings or change the HistGradientBoosting numbers above. Pickle files can execute code when loaded, so only load artifacts from a trusted source.

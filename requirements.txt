@@ -1,0 +1,8 @@
+# Runtime dependencies for the API. scikit-learn is pinned because the saved
+# model (sales_model.pkl) was created with 1.8.0; other versions may warn or change results.
+flask>=3.0,<4
+gunicorn>=22
+joblib>=1.4,<2
+numpy>=1.26,<3
+pandas>=2.0,<4
+scikit-learn==1.8.0
